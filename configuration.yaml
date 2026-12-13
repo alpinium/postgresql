@@ -1,0 +1,518 @@
+extensions:
+  gssapi:
+    options:
+      - '--with-gssapi'
+    debian:
+      bookworm:
+        packages:
+          - 'libgssapi-krb5-2'
+        dev_packages:
+          - 'libkrb5-dev'
+      trixie:
+        packages:
+          - 'libgssapi-krb5-2'
+        dev_packages:
+          - 'libkrb5-dev'
+  icu:
+    options:
+      - '--with-icu'
+    debian:
+      bookworm:
+        packages:
+          - 'libicu72'
+        dev_packages:
+          - 'libicu-dev'
+      trixie:
+        packages:
+          - 'libicu76'
+        dev_packages:
+          - 'libicu-dev'
+  ldap:
+    options:
+      - '--with-ldap'
+    debian:
+      bookworm:
+        packages:
+          - 'libldap-2.5-0'
+        dev_packages:
+          - 'libldap-dev'
+      trixie:
+        packages:
+          - 'libldap2'
+        dev_packages:
+          - 'libldap-dev'
+  libcurl:
+    options:
+      - '--with-libcurl'
+    debian:
+      bookworm:
+        packages:
+          - 'libcurl4'
+        dev_packages:
+          - 'libcurl4-openssl-dev'
+      trixie:
+        packages:
+          - 'libcurl4t64'
+        dev_packages:
+          - 'libcurl4-openssl-dev'
+  liburing:
+    options:
+      - '--with-liburing'
+    debian:
+      bookworm:
+        packages:
+          - 'liburing2'
+        dev_packages:
+          - 'liburing-dev'
+      trixie:
+        packages:
+          - 'liburing2'
+        dev_packages:
+          - 'liburing-dev'
+  libnuma:
+    options:
+      - '--with-libnuma'
+    debian:
+      bookworm:
+        packages:
+          - 'libnuma1'
+        dev_packages:
+          - 'libnuma-dev'
+      trixie:
+        packages:
+          - 'libnuma1'
+        dev_packages:
+          - 'libnuma-dev'
+  libxml:
+    options:
+      - '--with-libxml'
+    debian:
+      bookworm:
+        packages:
+          - 'libxml2'
+        dev_packages:
+          - 'libxml2-dev'
+      trixie:
+        packages:
+          - 'libxml2'
+        dev_packages:
+          - 'libxml2-dev'
+  libxslt:
+    options:
+      - '--with-libxslt'
+    debian:
+      bookworm:
+        packages:
+          - 'libxslt1.1'
+        dev_packages:
+          - 'libxslt1-dev'
+      trixie:
+        packages:
+          - 'libxslt1.1'
+        dev_packages:
+          - 'libxslt1-dev'
+  llvm:
+    options:
+      - '--with-llvm'
+    debian:
+      bookworm:
+        packages:
+          - 'libllvm14'
+        dev_packages:
+          - 'clang'
+          - 'llvm-dev'
+      trixie:
+        packages:
+          - 'libllvm19'
+        dev_packages:
+          - 'clang'
+          - 'llvm-dev'
+  lz4:
+    options:
+      - '--with-lz4'
+    debian:
+      bookworm:
+        packages:
+          - 'liblz4-1'
+        dev_packages:
+          - 'liblz4-dev'
+      trixie:
+        packages:
+          - 'liblz4-1'
+        dev_packages:
+          - 'liblz4-dev'
+  nls:
+    options:
+      - '--enable-nls'
+    debian:
+      bookworm:
+        dev_packages:
+          - 'gettext'
+      trixie:
+        dev_packages:
+          - 'gettext'
+  openssl:
+    options:
+      - '--with-openssl'
+    debian:
+      bookworm:
+        packages:
+          - 'libssl3'
+        dev_packages:
+          - 'libssl-dev'
+      trixie:
+        packages:
+          - 'libssl3t64'
+        dev_packages:
+          - 'libssl-dev'
+  option_checking:
+    options:
+      - '--enable-option-checking=fatal'
+  pam:
+    options:
+      - '--with-pam'
+    debian:
+      bookworm:
+        packages:
+          - 'libpam0g'
+        dev_packages:
+          - 'libpam0g-dev'
+      trixie:
+        packages:
+          - 'libpam0g'
+        dev_packages:
+          - 'libpam0g-dev'
+  perl:
+    options:
+      - '--with-perl'
+    debian:
+      bookworm:
+        packages:
+          - 'libperl5.36'
+        dev_packages:
+          - 'libperl-dev'
+      trixie:
+        packages:
+          - 'libperl5.40'
+        dev_packages:
+          - 'libperl-dev'
+  python:
+    options:
+      - '--with-python'
+    debian:
+      bookworm:
+        packages:
+          - 'libpython3.11'
+        dev_packages:
+          - 'python3-dev'
+      trixie:
+        packages:
+          - 'libpython3.13'
+        dev_packages:
+          - 'python3-dev'
+  readline:
+    options:
+      - '--with-readline'
+    debian:
+      bookworm:
+        packages:
+          - 'libreadline8'
+        dev_packages:
+          - 'libreadline-dev'
+      trixie:
+        packages:
+          - 'libreadline8t64'
+        dev_packages:
+          - 'libreadline-dev'
+  ssl:
+    options:
+      - '--with-ssl=openssl'
+    debian:
+      bookworm:
+        packages:
+          - 'libssl3'
+        dev_packages:
+          - 'libssl-dev'
+      trixie:
+        packages:
+          - 'libssl3t64'
+        dev_packages:
+          - 'libssl-dev'
+  system_tzdata:
+    options:
+      - '--with-system-tzdata=/usr/share/zoneinfo'
+    debian:
+      bookworm:
+        packages:
+          - 'tzdata'
+      trixie:
+        packages:
+          - 'tzdata'
+  tcl:
+    options:
+      - '--with-tcl'
+      - '--with-tclconfig=/usr/lib/tcl8.6'
+    debian:
+      bookworm:
+        packages:
+          - 'libtcl8.6'
+        dev_packages:
+          - 'tcl-dev'
+      trixie:
+        packages:
+          - 'libtcl8.6'
+        dev_packages:
+          - 'tcl-dev'
+  uuid:
+    options:
+      - '--with-uuid=e2fs'
+    debian:
+      bookworm:
+        packages:
+          - 'libuuid1'
+        dev_packages:
+          - 'uuid-dev'
+      trixie:
+        packages:
+          - 'libuuid1'
+        dev_packages:
+          - 'uuid-dev'
+  zlib:
+    options:
+      - '--with-zlib'
+    debian:
+      bookworm:
+        packages:
+          - 'zlib1g'
+        dev_packages:
+          - 'zlib1g-dev'
+      trixie:
+        packages:
+          - 'zlib1g'
+        dev_packages:
+          - 'zlib1g-dev'
+  zstd:
+    options:
+      - '--with-zstd'
+    debian:
+      bookworm:
+        packages:
+          - 'libzstd1'
+        dev_packages:
+          - 'libzstd-dev'
+      trixie:
+        packages:
+          - 'libzstd1'
+        dev_packages:
+          - 'libzstd-dev'
+
+postgresql_versions:
+  '12':
+    postgresql:
+      version: '12.22'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'nls'
+      - 'openssl'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+  '13':
+    postgresql:
+      version: '13.23'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'nls'
+      - 'openssl'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+  '14':
+    postgresql:
+      version: '14.25'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+  '15':
+    postgresql:
+      version: '15.20'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+      - 'zstd'
+  '16':
+    postgresql:
+      version: '16.16'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+      - 'zstd'
+  '17':
+    postgresql:
+      version: '17.12'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+      - 'zstd'
+  '18':
+    postgresql:
+      version: '18.7'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libcurl'
+      - 'liburing'
+      - 'libnuma'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+      - 'zstd'
+  '19':
+    postgresql:
+      version: '19.0'
+    debian:
+      - 'bookworm'
+      - 'trixie'
+    extensions:
+      - 'gssapi'
+      - 'icu'
+      - 'ldap'
+      - 'libcurl'
+      - 'liburing'
+      - 'libnuma'
+      - 'libxml'
+      - 'libxslt'
+      - 'llvm'
+      - 'lz4'
+      - 'nls'
+      - 'option_checking'
+      - 'pam'
+      - 'perl'
+      - 'python'
+      - 'readline'
+      - 'ssl'
+      - 'system_tzdata'
+      - 'tcl'
+      - 'uuid'
+      - 'zlib'
+      - 'zstd'

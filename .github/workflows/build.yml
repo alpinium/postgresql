@@ -1,0 +1,386 @@
+name: Build images
+
+# PR          - build + smoke test (amd64 and arm64), no push
+# push main   - build + push all combinations from configuration.yaml as multi-arch images
+# manual      - rebuild (e.g. to pick up Debian security updates)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+# Images are pushed to GHCR (GitHub organization) and to Docker Hub (organization alpiniumtech).
+# Docker Hub login uses repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+env:
+  GHCR_IMAGE: ghcr.io/${{ github.repository }}
+  DOCKERHUB_IMAGE: docker.io/alpiniumtech/${{ github.event.repository.name }}
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  matrix:
+    name: Load matrix
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.load.outputs.targets }}
+      include: ${{ steps.load.outputs.include }}
+      platforms: ${{ steps.load.outputs.platforms }}
+      created: ${{ steps.load.outputs.created }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # PostgreSQL × Debian combinations from configuration.yaml:
+      #   postgresql_versions.<major>.postgresql.version  - exact version (X.Y)
+      #   postgresql_versions.<major>.debian              - list of Debian releases to build on
+      # Each combination is built natively for every platform in PLATFORMS
+      # and the results are then merged into a single multi-arch manifest.
+      - name: Load matrix from configuration.yaml
+        id: load
+        run: |
+          PLATFORMS='[
+            {"platform": "linux/amd64", "arch": "amd64", "runner": "ubuntu-24.04"},
+            {"platform": "linux/arm64", "arch": "arm64", "runner": "ubuntu-24.04-arm"}
+          ]'
+
+          CONFIG=$(yq -o=json configuration.yaml)
+
+          INVALID=$(echo "$CONFIG" | jq -r '
+            .postgresql_versions | to_entries[]
+            | .key as $MAJOR
+            | (.value.postgresql.version // "" | tostring) as $VERSION
+            | if ($MAJOR | test("^[0-9]+$")) | not then "\($MAJOR): invalid major version"
+              elif $VERSION == "" then "\($MAJOR): missing postgresql.version"
+              elif ($VERSION | test("^" + $MAJOR + "\\.[0-9]+$")) | not
+              then "\($MAJOR): invalid version \"\($VERSION)\""
+              else empty end')
+          if [ -n "$INVALID" ]; then
+            echo "$INVALID"
+            exit 1
+          fi
+
+          TARGETS=$(echo "$CONFIG" | jq -c '[
+            .postgresql_versions | to_entries[]
+            | .key as $MAJOR
+            | .value.postgresql.version as $VERSION
+            | .value.debian[]
+            | {major: $MAJOR, version: $VERSION, debian: .}
+          ]')
+
+          if [ "$(echo "$TARGETS" | jq 'length')" -eq 0 ]; then
+            echo "configuration.yaml does not contain any PostgreSQL × Debian combination"
+            exit 1
+          fi
+
+          INCLUDE=$(jq -nc --argjson TARGETS "$TARGETS" --argjson PLATFORMS "$PLATFORMS" \
+            '[$TARGETS[] as $T | $PLATFORMS[] | $T + .]')
+
+          {
+            echo "targets=${TARGETS}"
+            echo "include=${INCLUDE}"
+            echo "platforms=$(echo "$PLATFORMS" | jq -c '[.[].platform]')"
+            echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+          echo "$INCLUDE" | jq -r '.[] | "PostgreSQL \(.version) / Debian \(.debian) / \(.arch)"'
+
+  build:
+    name: PostgreSQL ${{ matrix.version }} / Debian ${{ matrix.debian }} / ${{ matrix.arch }}
+    needs: matrix
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Compute image names
+        id: meta
+        run: |
+          GHCR_IMAGE="${GHCR_IMAGE,,}"            # registries require lowercase
+          DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE,,}"
+          echo "IMAGES=${GHCR_IMAGE},${DOCKERHUB_IMAGE}" >> "$GITHUB_OUTPUT"
+
+      # Image labels come from labels_script.sh (shared with debug_script.sh).
+      # The Debian point release is read from the base image,
+      # the smoke test checks that it matches the built image
+      - name: Compute labels
+        id: labels
+        env:
+          POSTGRESQL_VERSION: ${{ matrix.version }}
+          POSTGRESQL_MAJOR: ${{ matrix.major }}
+          DEBIAN_CODENAME: ${{ matrix.debian }}
+          VCS_REF: ${{ github.sha }}
+          BUILD_DATE: ${{ needs.matrix.outputs.created }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          DEBIAN_POINT_RELEASE=$(docker run --rm --pull always --platform "${{ matrix.platform }}" "debian:${DEBIAN_CODENAME}-slim" cat /etc/debian_version)
+          export DEBIAN_POINT_RELEASE
+          {
+            echo 'LABELS<<LABELS_EOF'
+            bash ./labels_script.sh
+            echo 'LABELS_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build (${{ matrix.arch }}, for test)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          platforms: ${{ matrix.platform }}
+          tags: test-image
+          build-args: |
+            DEBIAN_CODENAME=${{ matrix.debian }}
+            POSTGRESQL_VERSION=${{ matrix.version }}
+          labels: ${{ steps.labels.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.version }}-${{ matrix.debian }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.version }}-${{ matrix.debian }}-${{ matrix.arch }}
+
+      # Commands passed to the image are executed by the entrypoint instead of the server
+      - name: Smoke test (image)
+        shell: bash
+        run: |
+          docker run --rm test-image postgres --version
+          test "$(docker run --rm test-image postgres --version)" = "postgres (PostgreSQL) ${{ matrix.version }}"
+          test "$(docker run --rm test-image pg_config --version)" = "PostgreSQL ${{ matrix.version }}"
+          docker run --rm test-image id postgres
+          docker run --rm test-image grep -q "VERSION_CODENAME=${{ matrix.debian }}" /etc/os-release
+          docker run --rm test-image dpkg --print-architecture | grep -qx "${{ matrix.arch }}"
+          DEBIAN_POINT_RELEASE=$(docker run --rm test-image cat /etc/debian_version)
+          docker inspect --format '{{ index .Config.Labels "debian.point-release" }}' test-image | grep -qxF "$DEBIAN_POINT_RELEASE"
+
+      # Without arguments the entrypoint initializes /data/cluster and starts the server,
+      # tuned for the container limits (shared_buffers is a quarter of the memory)
+      - name: Smoke test (server)
+        shell: bash
+        run: |
+          docker run --detach --name smoke-server --memory=512m --cpus=2 test-image
+
+          READY=''
+          for _ in $(seq 120); do
+            if docker exec --user postgres smoke-server pg_isready --quiet; then
+              READY='yes'
+              break
+            fi
+            if [ "$(docker inspect --format '{{ .State.Running }}' smoke-server)" != 'true' ]; then
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$READY" ]; then
+            echo "Server did not start"
+            exit 1
+          fi
+
+          function Psql()
+          {
+            docker exec --user postgres smoke-server psql --no-align --tuples-only "$@"
+          }
+
+          test "$(docker exec smoke-server cat /data/cluster/PG_VERSION)" = "${{ matrix.major }}"
+          Psql --command='select version()'
+          Psql --quiet --command='create extension pgcrypto' --command='create extension plperl' \
+            --command='create extension plpython3u' --command='create extension pltcl'
+          test "$(Psql --command='select pg_encoding_to_char(encoding) from pg_database where datname = current_database()')" = 'UTF8'
+          # JIT is off by default (entrypoint.sh), a session can still enable it when LLVM support is built in
+          test "$(Psql --command='show jit')" = 'off'
+          test "$(Psql --quiet --command='set jit = on' --command='select pg_jit_available()')" = 't'
+
+          # Settings from entrypoint.sh: autotuning (autotune.conf) and WAL for logical replication
+          test "$(Psql --command='show max_connections')" = '10'
+          test "$(Psql --command='show shared_buffers')" = '128MB'
+          test "$(Psql --command='show wal_level')" = 'logical'
+          if [ "${{ matrix.major }}" -ge 15 ]; then
+            test "$(Psql --command='show wal_compression')" = 'zstd'
+          else
+            test "$(Psql --command='show wal_compression')" = 'on'
+          fi
+
+          # TCP connections require a password
+          Psql --quiet --command="alter user postgres password 'smoke'"
+          docker exec --user postgres --env PGPASSWORD=smoke smoke-server psql --host=127.0.0.1 --command='select 1'
+          if docker exec --user postgres --env PGPASSWORD=wrong smoke-server psql --host=127.0.0.1 --command='select 1'; then
+            echo "Wrong password was accepted"
+            exit 1
+          fi
+
+          # STOPSIGNAL SIGINT makes a fast shutdown, the server exits cleanly with 0
+          docker stop smoke-server
+          test "$(docker inspect --format '{{ .State.ExitCode }}' smoke-server)" = '0'
+
+      - name: Server logs
+        if: ${{ !cancelled() }}
+        run: docker logs smoke-server || true
+
+      - name: Login to GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # The single-platform image is pushed by digest only (untagged) to both registries,
+      # tags are applied to the multi-arch manifest in the "merge" job
+      - name: Push by digest (${{ matrix.arch }})
+        id: push
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,"name=${{ steps.meta.outputs.images }}",push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            DEBIAN_CODENAME=${{ matrix.debian }}
+            POSTGRESQL_VERSION=${{ matrix.version }}
+          labels: ${{ steps.labels.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.version }}-${{ matrix.debian }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.version }}-${{ matrix.debian }}-${{ matrix.arch }}
+
+      - name: Export digest
+        if: env.PUSH == 'true'
+        run: |
+          DIGEST="${{ steps.push.outputs.digest }}"
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        if: env.PUSH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.version }}-${{ matrix.debian }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Manifest PostgreSQL ${{ matrix.version }} / Debian ${{ matrix.debian }}
+    needs: [matrix, build]
+    # Runs even if some combinations failed - the rest are published,
+    # incomplete ones (missing a platform) fail below
+    if: ${{ !cancelled() && needs.matrix.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.targets) }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download digests
+        uses: actions/download-artifact@v7
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.version }}-${{ matrix.debian }}-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Image tags for commit a1b2c3d (PostgreSQL 18.7, trixie), in both registries:
+      #   18.7-trixie-a1b2c3d   - specific commit
+      #   18.7-trixie           - latest build of the given PostgreSQL version
+      #   18-trixie             - latest PostgreSQL minor version of the major version
+      - name: Compute image tags
+        id: meta
+        run: |
+          GHCR_IMAGE="${GHCR_IMAGE,,}"            # registries require lowercase
+          DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE,,}"
+          SHA="${GITHUB_SHA::7}"
+          FULL="${{ matrix.version }}-${{ matrix.debian }}"
+          MAJOR="${{ matrix.major }}-${{ matrix.debian }}"
+          TAGS=()
+          for IMAGE in "$GHCR_IMAGE" "$DOCKERHUB_IMAGE"; do
+            TAGS+=("${IMAGE}:${FULL}-${SHA}" "${IMAGE}:${FULL}" "${IMAGE}:${MAJOR}")
+          done
+          {
+            echo "SOURCE_IMAGE=${GHCR_IMAGE}"
+            echo "TAGS=$(IFS=','; echo "${TAGS[*]}")"
+          } >> "$GITHUB_OUTPUT"
+
+      # Index annotations use the same labels_script.sh as the images,
+      # the Debian point release is read from the label of a pushed platform image
+      - name: Create multi-arch manifest
+        id: manifest
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          POSTGRESQL_VERSION: ${{ matrix.version }}
+          POSTGRESQL_MAJOR: ${{ matrix.major }}
+          DEBIAN_CODENAME: ${{ matrix.debian }}
+          VCS_REF: ${{ github.sha }}
+          BUILD_DATE: ${{ needs.matrix.outputs.created }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          SOURCE_IMAGE="${{ steps.meta.outputs.source_image }}"
+          EXPECTED=$(echo '${{ needs.matrix.outputs.platforms }}' | jq 'length')
+          FOUND=$(find . -mindepth 1 -maxdepth 1 -type f | wc -l)
+          if [ "$FOUND" -ne "$EXPECTED" ]; then
+            echo "Found ${FOUND} of ${EXPECTED} platforms, manifest will not be created"
+            exit 1
+          fi
+
+          TAG_ARGS=()
+          for TAG in $(echo "${{ steps.meta.outputs.tags }}" | tr ',' ' '); do
+            TAG_ARGS+=(-t "$TAG")
+          done
+
+          SOURCES=()
+          for DIGEST in *; do
+            SOURCES+=("${SOURCE_IMAGE}@sha256:${DIGEST}")
+          done
+
+          DEBIAN_POINT_RELEASE=$(docker buildx imagetools inspect "${SOURCES[0]}" \
+            --format '{{ index .Image.Config.Labels "debian.point-release" }}')
+          export DEBIAN_POINT_RELEASE
+          LABELS=$(bash "${GITHUB_WORKSPACE}/labels_script.sh")
+          ANNOTATION_ARGS=()
+          while read -r LABEL; do
+            ANNOTATION_ARGS+=(--annotation "index:${LABEL}")
+          done <<< "$LABELS"
+
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${ANNOTATION_ARGS[@]}" "${SOURCES[@]}"
+
+          FIRST_TAG="${TAG_ARGS[1]}"
+          docker buildx imagetools inspect "$FIRST_TAG"
+          DIGEST=$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}' | jq -r '.digest')
+          echo "DIGEST=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        run: |
+          # Backticks in sed are Markdown code spans, not command substitution
+          # shellcheck disable=SC2016
+          {
+            echo "### PostgreSQL ${{ matrix.version }} / Debian ${{ matrix.debian }}"
+            echo
+            echo "- commit: \`${{ github.sha }}\`"
+            echo "- digest: \`${{ steps.manifest.outputs.digest }}\`"
+            echo "- platforms: \`$(echo '${{ needs.matrix.outputs.platforms }}' | jq -r 'join(", ")')\`"
+            echo "${{ steps.meta.outputs.tags }}" | tr ',' '\n' | sed 's/.*/- `&`/'
+          } >> "$GITHUB_STEP_SUMMARY"
